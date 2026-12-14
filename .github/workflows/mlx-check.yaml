@@ -1,0 +1,52 @@
+name: mlx-check
+
+# Scratch workflow on a scratch branch: runs the MLX cache-limit change on an
+# Apple silicon runner, because the upstream test workflow needs a maintainer
+# to approve its first run on a fork pull request.
+
+on:
+  push:
+    branches:
+      - ci/mlx-check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mlx:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache-dependency-path: |
+            go.sum
+            LLAMA_CPP_VERSION
+            MLX_VERSION
+            MLX_C_VERSION
+      - name: Show runner and Go
+        run: |
+          uname -m
+          sw_vers
+          go version
+      - name: Prepare MLX Darwin release payload
+        run: .github/scripts/prepare_mlx_darwin.sh
+      - name: Build
+        run: go build ./envconfig ./mlxrunner/...
+      - name: Vet
+        run: go vet ./envconfig ./mlxrunner
+      - name: Test envconfig cache limit
+        run: go test -count=1 -v -run TestMLXCacheLimit ./envconfig
+      - name: Test MLX retention
+        run: >-
+          go test -count=1 -v -run
+          'TestMLXCacheLimit|TestSnapshotLimit|TestSnapshotRetentionScheduling|TestCachelessSchedulerDoesNotInitializeRetention|TestCancelledAdmissionDoesNotTrimHistory'
+          ./mlxrunner
+      - name: Full mlxrunner package (informational)
+        continue-on-error: true
+        run: go test -count=1 ./mlxrunner
